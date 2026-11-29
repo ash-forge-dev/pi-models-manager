@@ -6,8 +6,9 @@
 // and models supplied by extensions — so an override wins even for a model that
 // an extension discovers at runtime.
 import { getBuiltinProviders } from "@earendil-works/pi-ai/providers/all";
-import type { ModelRegistry } from "@earendil-works/pi-coding-agent";
+import type { ModelRegistry, ProviderModelConfig } from "@earendil-works/pi-coding-agent";
 import { asObject, asStringArray, deletePath, isObject, type JsonObject, setPath } from "./util.ts";
+import { readJsonFile, updateJsonFile } from "./store.ts";
 
 /**
  * Built-in catalog provider ids. Used to keep this tool off providers pi already
@@ -245,6 +246,72 @@ export function deleteProviderField(modelsJson: JsonObject, providerId: string, 
 	if (!provider) return;
 	deletePath(provider, path);
 	if (Object.keys(provider).length === 0) delete asObject(modelsJson.providers)[providerId];
+}
+
+// -----------------------------------------------------------------------------
+// Discovered-model cache.
+//
+// A provider block that only holds connection settings gives pi zero models: the
+// model list normally comes from this extension's runtime discovery. So after a
+// successful discovery the list is also written into the block's `models` array —
+// which pi itself reads — and launches keep their models when this extension is
+// disabled, removed, or its discovery fails. The `modelsManagedBy` marker tells a
+// cache this tool wrote apart from a list the user wrote by hand: hand-written
+// lists are never touched, and removing the marker takes the list back.
+
+export const MANAGER_ID = "models-manager";
+export const MANAGED_MODELS_KEY = "modelsManagedBy";
+
+/** The provider's `models` entries when this tool wrote them (marker present). */
+export function managedModelsOf(block: JsonObject): JsonObject[] {
+	if (block[MANAGED_MODELS_KEY] !== MANAGER_ID) return [];
+	if (!Array.isArray(block.models)) return [];
+	return block.models.filter(isObject);
+}
+
+/** Whether discovery must not take the block over: a non-empty hand-written list. */
+export function isUserWrittenModels(block: JsonObject): boolean {
+	return Array.isArray(block.models) && block.models.length > 0 && block[MANAGED_MODELS_KEY] !== MANAGER_ID;
+}
+
+/** Serialize discovered models into models.json `models` entries (only `id` is required). */
+export function toModelsJsonEntries(models: ProviderModelConfig[]): JsonObject[] {
+	return models.map((model) => {
+		const entry: JsonObject = { id: model.id };
+		if (typeof model.name === "string" && model.name !== "") entry.name = model.name;
+		if (model.reasoning === true) entry.reasoning = true;
+		if (model.thinkingLevelMap !== undefined) entry.thinkingLevelMap = model.thinkingLevelMap;
+		if (Array.isArray(model.input) && JSON.stringify(model.input) !== JSON.stringify(["text"])) entry.input = model.input;
+		if (typeof model.contextWindow === "number") entry.contextWindow = model.contextWindow;
+		if (typeof model.maxTokens === "number") entry.maxTokens = model.maxTokens;
+		if (isObject(model.cost) && Object.values(model.cost).some((value) => typeof value === "number" && value !== 0)) {
+			entry.cost = model.cost;
+		}
+		if (model.compat !== undefined) entry.compat = model.compat;
+		return entry;
+	});
+}
+
+/**
+ * Cache a discovered model list into the provider's models.json block. Skips
+ * hand-written lists, missing blocks, unparsable files, and unchanged content, so
+ * repeated discoveries do not rewrite the file. Returns true when models.json changed.
+ */
+export function cacheDiscoveredModels(modelsJsonPath: string, providerId: string, models: ProviderModelConfig[]): boolean {
+	const entries = toModelsJsonEntries(models);
+	if (entries.length === 0) return false;
+	const read = readJsonFile(modelsJsonPath);
+	if (!read.data) return false; // missing or unparsable: nothing to cache into
+	const block = providerBlock(read.data, providerId);
+	if (!block || isUserWrittenModels(block)) return false;
+	if (managedModelsOf(block).length > 0 && JSON.stringify(block.models) === JSON.stringify(entries)) return false;
+	updateJsonFile(modelsJsonPath, (doc) => {
+		const target = providerBlock(doc, providerId);
+		if (!target) return;
+		target.models = entries;
+		target[MANAGED_MODELS_KEY] = MANAGER_ID;
+	});
+	return true;
 }
 
 /** Remove a provider block entirely. */

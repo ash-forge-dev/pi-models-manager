@@ -9,6 +9,7 @@
 // It refuses to run unless the resolved agent dir is under the temp dir, so a
 // mistake cannot edit real config.
 import { readFileSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { assertSandboxed, findInstall, makeSandbox } from "./install.mjs";
@@ -115,6 +116,20 @@ function makeRegistry() {
 		getApiKeyAndHeaders: async () => ({ ok: true, apiKey: "test-key", headers: {}, baseUrl: "http://127.0.0.1:9/v1" }),
 	};
 }
+
+/** Registry stub that knows nothing, so discovery can take any provider over. */
+const emptyRegistry = () => ({
+	getAll: () => [],
+	getAvailable: () => [],
+	getRegisteredProviderIds: () => [],
+	getProviderAuthStatus: () => ({ configured: true, source: "models_json_key", label: "models.json apiKey" }),
+	getProvider: (id) => ({ id, name: id, baseUrl: "" }),
+	getProviderDisplayName: (id) => id,
+	getError: () => undefined,
+	refresh: async () => ({ aborted: false, errors: new Map() }),
+	getApiKeyForProvider: async () => "test-key",
+	getApiKeyAndHeaders: async () => ({ ok: false }),
+});
 
 const theme = { fg: (_color, text) => text, bold: (text) => text, bg: (_color, text) => text };
 const keys = { matches: () => false };
@@ -383,6 +398,199 @@ console.log(`sandbox: ${agentDir}\n`);
 	await s.press("q");
 	const result = await s.close();
 	check("delete reports a settings change", result?.settingsChanged === true);
+}
+
+// 10. session_start seeds pi's privacy flags into settings.json, absent keys only.
+{
+	const s = await session(baseModelsJson(), { lastChangelogVersion: "9.9.9", packages: ["npm:keep-me"] });
+	for (const handler of s.state.handlers.get("session_start") ?? []) {
+		await handler({ type: "session_start", reason: "startup" }, { cwd, modelRegistry: makeRegistry(), ui: {} });
+	}
+	const settings = readSettings();
+	check(
+		"missing privacy keys are seeded false",
+		settings.enableInstallTelemetry === false && settings.enableAnalytics === false,
+		JSON.stringify({ install: settings.enableInstallTelemetry, analytics: settings.enableAnalytics }),
+	);
+	check("seeding preserves unrelated keys", settings.lastChangelogVersion === "9.9.9" && settings.packages[0] === "npm:keep-me");
+	await s.press("q");
+	await s.close();
+
+	// A value the user set on purpose is never flipped.
+	const kept = await session(baseModelsJson(), { enableInstallTelemetry: true, enableAnalytics: true });
+	for (const handler of kept.state.handlers.get("session_start") ?? []) {
+		await handler({ type: "session_start", reason: "startup" }, { cwd, modelRegistry: makeRegistry(), ui: {} });
+	}
+	const after = readSettings();
+	check(
+		"deliberate privacy values are not flipped",
+		after.enableInstallTelemetry === true && after.enableAnalytics === true,
+		JSON.stringify({ install: after.enableInstallTelemetry, analytics: after.enableAnalytics }),
+	);
+	await kept.press("q");
+	await kept.close();
+}
+
+// 11. Discovery caches its model list into models.json, so pi has models at launch
+//     even when this extension is disabled or the endpoint is down.
+{
+	const served = { data: [{ id: "cache::a", context_length: 8192 }, { id: "cache::b" }] };
+	const server = createServer((request, response) => {
+		if (request.url === "/v1/models") {
+			response.writeHead(200, { "content-type": "application/json" });
+			response.end(JSON.stringify(served));
+			return;
+		}
+		response.writeHead(404);
+		response.end();
+	});
+	await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+	const baseUrl = `http://127.0.0.1:${server.address().port}/v1`;
+
+	const doc = {
+		$schema: "https://pi.dev/schemas/models.schema.json",
+		providers: { "cache-endpoint": { baseUrl, api: "openai-completions", apiKey: "cache-key" } },
+	};
+	const s = await session(doc, {});
+	for (const handler of s.state.handlers.get("session_start") ?? []) {
+		await handler({ type: "session_start", reason: "startup" }, { cwd, modelRegistry: emptyRegistry(), ui: {} });
+	}
+	const block = readModels().providers["cache-endpoint"];
+	check(
+		"discovered models are cached into models.json",
+		Array.isArray(block?.models) && block.models.length === 2,
+		JSON.stringify(block),
+	);
+	check("the cache is marked as managed", block?.modelsManagedBy === "models-manager", JSON.stringify(block));
+	check(
+		"cache entries keep discovery metadata",
+		block?.models?.[0]?.contextWindow === 8192 && block?.models?.[1]?.contextWindow === 32768,
+		JSON.stringify(block?.models),
+	);
+	check("the provider is registered for discovery", s.state.providers.has("cache-endpoint"), [...s.state.providers.keys()].join(", "));
+	server.close();
+
+	// Endpoint down at launch: the managed cache seeds the registration, so pi still
+	// has its models, and the failed discovery leaves the file alone.
+	const cached = [
+		{ id: "cache::a", name: "cache::a", contextWindow: 8192, maxTokens: 16384 },
+		{ id: "cache::b", name: "cache::b", contextWindow: 32768, maxTokens: 16384 },
+	];
+	const downDoc = {
+		$schema: "https://pi.dev/schemas/models.schema.json",
+		providers: { "seeded-endpoint": { baseUrl: "http://127.0.0.1:9/v1", api: "openai-completions", models: cached, modelsManagedBy: "models-manager" } },
+	};
+	const down = await session(downDoc, {});
+	for (const handler of down.state.handlers.get("session_start") ?? []) {
+		await handler({ type: "session_start", reason: "startup" }, { cwd, modelRegistry: emptyRegistry(), ui: {} });
+	}
+	const registered = down.state.providers.get("seeded-endpoint");
+	check(
+		"a managed cache seeds registration while the endpoint is down",
+		Array.isArray(registered?.models) && registered.models.length === 2 && registered.models[0].id === "cache::a",
+		JSON.stringify(registered?.models),
+	);
+	const untouched = readModels().providers["seeded-endpoint"];
+	check(
+		"a failed discovery leaves the cache untouched",
+		JSON.stringify(untouched?.models) === JSON.stringify(cached) && untouched?.modelsManagedBy === "models-manager",
+		JSON.stringify(untouched),
+	);
+	await down.press("q");
+	await down.close();
+}
+
+// 12. A hand-written models list is left to pi: no takeover, no cache write.
+{
+	const doc = {
+		$schema: "https://pi.dev/schemas/models.schema.json",
+		providers: { "handwritten-endpoint": { baseUrl: "http://127.0.0.1:9/v1", api: "openai-completions", apiKey: "k", models: [{ id: "mine" }] } },
+	};
+	const s = await session(doc, {});
+	for (const handler of s.state.handlers.get("session_start") ?? []) {
+		await handler({ type: "session_start", reason: "startup" }, { cwd, modelRegistry: emptyRegistry(), ui: {} });
+	}
+	check("a hand-written list blocks discovery takeover", s.state.providers.size === 0, [...s.state.providers.keys()].join(", "));
+	const block = readModels().providers["handwritten-endpoint"];
+	check(
+		"a hand-written list is untouched",
+		block.models.length === 1 && block.models[0].id === "mine" && block.modelsManagedBy === undefined,
+		JSON.stringify(block),
+	);
+	await s.press("q");
+	await s.close();
+}
+
+// 13. The cache writer: managed lists are replaced, hand-written ones never are.
+{
+	const catalog = await jiti.import(join(EXT, "lib/catalog.ts"));
+	const modelsPath = join(agentDir, "models.json");
+	const fresh = [{ id: "new", name: "new", contextWindow: 4096, maxTokens: 2048 }];
+
+	writeFileSync(modelsPath, `${JSON.stringify({ providers: { p: { baseUrl: "http://x/v1", models: [{ id: "old" }], modelsManagedBy: "models-manager" } } }, null, 2)}\n`);
+	const replaced = catalog.cacheDiscoveredModels(modelsPath, "p", fresh);
+	const pDoc = JSON.parse(readFileSync(modelsPath, "utf8"));
+	check(
+		"a managed cache is replaced by the fresh list",
+		replaced === true && pDoc.providers.p.models.length === 1 && pDoc.providers.p.models[0].id === "new",
+		JSON.stringify(pDoc.providers.p),
+	);
+	check("the cache write keeps the marker", pDoc.providers.p.modelsManagedBy === "models-manager");
+	check("an unchanged cache is not rewritten", catalog.cacheDiscoveredModels(modelsPath, "p", fresh) === false);
+
+	writeFileSync(modelsPath, `${JSON.stringify({ providers: { q: { baseUrl: "http://x/v1", models: [{ id: "mine" }] } } }, null, 2)}\n`);
+	const refused = catalog.cacheDiscoveredModels(modelsPath, "q", fresh);
+	const qDoc = JSON.parse(readFileSync(modelsPath, "utf8"));
+	check(
+		"a hand-written list is never replaced",
+		refused === false && qDoc.providers.q.models[0].id === "mine" && qDoc.providers.q.modelsManagedBy === undefined,
+		JSON.stringify(qDoc.providers.q),
+	);
+	check("a missing block is not created by caching", catalog.cacheDiscoveredModels(modelsPath, "absent", fresh) === false && qDoc.providers.absent === undefined);
+	check("an empty discovery result never writes", catalog.cacheDiscoveredModels(modelsPath, "q", []) === false);
+	check("a broken file is never written", (() => {
+		writeFileSync(modelsPath, "{ oops\n");
+		return catalog.cacheDiscoveredModels(modelsPath, "p", fresh) === false && readFileSync(modelsPath, "utf8") === "{ oops\n";
+	})());
+}
+
+// 14. A models.json that does not parse shows the offending line and recovers via r.
+{
+	const s = await session(baseModelsJson(), { enabledModels: ["local-endpoint/vendor::chat"] });
+	writeFileSync(
+		join(agentDir, "models.json"),
+		`{
+  "providers": {
+    "local-endpoint": {
+      "baseUrl": "http://127.0.0.1:9/v1",
+      "api": "openai-completions",
+    }
+  }
+}
+`,
+	);
+	// r re-reads the config files, so the corruption becomes visible without reopening.
+	await s.press("r");
+	await new Promise((resolve) => setTimeout(resolve, 300));
+	const broken = s.render().join("\n");
+	check("the parse error names the offending line", /line \d+: /.test(broken), broken.split("\n").slice(0, 4).join(" | "));
+	check("the banner explains providers are hidden", broken.includes("hidden until the file parses"), broken.split("\n").slice(0, 5).join(" | "));
+
+	// With the endpoint's rows filtered away, the empty state points at the fix.
+	await s.press("/", "z", "z", ENTER);
+	const empty = s.render().join("\n");
+	check("the empty state points at the fix", empty.includes("fix models.json above"), empty.split("\n").slice(3, 6).join(" | "));
+	await s.press("/", ESC); // esc in the filter clears it, even prefilled
+
+	// Fixing the file outside the screen is picked up by r.
+	writeFileSync(join(agentDir, "models.json"), `${JSON.stringify(baseModelsJson(), null, 2)}\n`);
+	await s.press("r");
+	await new Promise((resolve) => setTimeout(resolve, 300));
+	const fixed = s.render().join("\n");
+	check("r reloads a fixed models.json", /1\/3 models in cycle/.test(fixed), fixed.split("\n")[0]);
+	check("the error banner is gone after r", !fixed.includes("does not parse"), fixed.split("\n").slice(0, 3).join(" | "));
+	await s.press("q");
+	await s.close();
 }
 
 // ------------------------------------------------------------------- summary

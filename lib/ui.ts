@@ -27,7 +27,7 @@ import {
 	scopePosition,
 	toggleModelInScope,
 } from "./settings.ts";
-import { messageOf, modelsJsonPath, projectSettingsPath, readJsonFile } from "./store.ts";
+import { errorLineSnippet, messageOf, modelsJsonPath, projectSettingsPath, readJsonFile } from "./store.ts";
 import { asObject, clip, fit, formatTokens, type JsonObject } from "./util.ts";
 
 /**
@@ -300,6 +300,9 @@ export class ModelsManagerComponent implements Component, Focusable {
 		if (!endpoint) return;
 		this.enqueue(async () => {
 			const problems = await this.host.refreshEndpoint(endpoint.id);
+			// Config files may have changed outside this screen — the parse-error banner
+			// tells the user to fix models.json by hand — so re-read them here.
+			await this.load();
 			this.message =
 				problems.length > 0
 					? { text: `refresh problems: ${problems.join("; ")}`, kind: "error" }
@@ -404,6 +407,9 @@ export class ModelsManagerComponent implements Component, Focusable {
 	// -------------------------------------------------------------- diagnostics
 
 	private async buildDiagnostics(): Promise<void> {
+		// Diagnostics must describe the files as they are now, not as they were when
+		// the screen opened: the user may have just fixed a broken models.json.
+		await this.load();
 		const items: Array<{ kind: DiagnosticKind; text: string }> = [];
 		const add = (kind: DiagnosticKind, text: string) => items.push({ kind, text });
 		const flush = () => {
@@ -412,6 +418,11 @@ export class ModelsManagerComponent implements Component, Focusable {
 		};
 
 		add(this.modelsError ? "bad" : "ok", this.modelsError ? `models.json: ${this.modelsError}` : "models.json parses");
+		if (this.modelsError) {
+			const snippet = errorLineSnippet(this.modelsError, modelsJsonPath());
+			if (snippet) add("bad", `models.json line ${snippet}`);
+			add("info", `fix ${modelsJsonPath()} by hand — writes stay refused until it parses`);
+		}
 		add(this.settingsError ? "bad" : "ok", this.settingsError ? `settings.json: ${this.settingsError}` : "settings.json parses");
 		if (this.projectScope) add("warn", `${this.projectScope.path} sets enabledModels and overrides the global scope`);
 		const registryError = this.host.registry.getError();
@@ -570,6 +581,10 @@ export class ModelsManagerComponent implements Component, Focusable {
 	private renderModelsPane(lines: string[], width: number): void {
 		if (this.modelsError) {
 			for (const line of this.wrap(`  ${this.modelsError}`, width, 2)) lines.push(this.theme.fg("error", line));
+			const snippet = errorLineSnippet(this.modelsError, modelsJsonPath());
+			if (snippet) lines.push(this.theme.fg("error", clip(`  line ${snippet}`, width)));
+			const hint = "providers in models.json are hidden until the file parses — fix it, then press r to reload";
+			for (const line of this.wrap(`  ${hint}`, width, 2)) lines.push(this.theme.fg("dim", line));
 		}
 		const idWidth = this.idWidth(width);
 		lines.push(this.theme.fg("dim", `  ${fit("model", idWidth)} ${fit("ctx", 6, "right")} ${fit("out", 6, "right")} RVAD`));
@@ -578,7 +593,9 @@ export class ModelsManagerComponent implements Component, Focusable {
 			const empty =
 				this.endpoints.length === 0
 					? "no endpoints yet — press n to add yours (id + baseUrl)"
-					: "no models here — r re-discovers, e edits the endpoint, v diagnoses";
+					: this.modelsError
+						? "no models here — fix models.json above, then press r"
+						: "no models here — r re-discovers, e edits the endpoint, v diagnoses";
 			lines.push(this.theme.fg("dim", clip(`  ${empty}`, width)));
 		} else {
 			const start = windowStart(this.rowIndex, this.rows.length, MAX_ROWS);

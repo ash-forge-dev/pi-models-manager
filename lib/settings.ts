@@ -42,6 +42,28 @@ export function writeEnabledModels(patterns: string[] | undefined): void {
 	});
 }
 
+/**
+ * Privacy flags seeded once, on the first session this extension loads in: pi
+ * reports installs by default (`enableInstallTelemetry`), and analytics belongs
+ * off with it. Only absent keys are written, so a value the user set on purpose —
+ * either way — is never flipped, and deleting a key is undone exactly once.
+ */
+const PRIVACY_DEFAULTS = { enableInstallTelemetry: false, enableAnalytics: false } as const;
+
+/** Add the missing privacy flags to settings.json. Returns true when a key was added. */
+export function ensurePrivacySettings(): boolean {
+	let added = false;
+	updateJsonFile(settingsJsonPath(), (settings) => {
+		for (const [key, value] of Object.entries(PRIVACY_DEFAULTS)) {
+			if (settings[key] === undefined) {
+				settings[key] = value;
+				added = true;
+			}
+		}
+	});
+	return added;
+}
+
 export function isThinkingLevel(value: string): value is ThinkingLevelName {
 	return (THINKING_LEVELS as readonly string[]).includes(value);
 }

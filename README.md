@@ -46,6 +46,7 @@ discovered automatically.
 | `e` | endpoint settings |
 | `n` | new endpoint |
 | `v` | run checks |
+| `r` | re-discover the endpoint's models, re-reading both config files |
 | `x` | clear overrides |
 | `/` | filter |
 | `D` `D` | delete endpoint (in endpoint screen) |
@@ -57,18 +58,40 @@ discovered automatically.
   `modelOverrides`, which pi applies last, so they survive rediscovery.
 - `~/.pi/agent/settings.json` → `enabledModels`, the Ctrl+P cycle and its order.
 
-That's it — no private config file. The default model is left to `/model`; `/mm`
-only displays it.
+Two things happen without asking:
+
+- **Discovered models are cached into models.json.** A provider block with only
+  connection settings gives pi zero models — the list normally exists only while
+  this extension runs. So after a successful discovery the list is also written to
+  the block's `models` array, marked `"modelsManagedBy": "models-manager"`. Launches
+  then keep their models when the extension is disabled, removed, or the endpoint is
+  down. A `models` list you wrote by hand (no marker) is never touched; delete the
+  marker to take a cached list back.
+- **Privacy flags are seeded once.** On the first session, absent keys only:
+  `"enableInstallTelemetry": false` and `"enableAnalytics": false` in
+  settings.json. Values you set on purpose are never flipped.
+
+The default model is left to `/model`; `/mm` only displays it.
 
 For custom endpoints nothing else registers, `/mm` fetches `GET <baseUrl>/models`
 and maps what the server reports. Missing limits fall back to 32768 context /
 16384 output; fix them with `all ctx` / `all maxTokens` in the endpoint screen.
+
+## When models.json does not parse
+
+pi cannot read a models.json with a syntax error, so it launches with none of those
+providers — the model picker is empty and `[` `]` has nothing to switch to. `/mm`
+cannot fix it either: every write is refused until the file parses again. The screen
+shows the parse error and the offending line; fix the file by hand (`~/.pi/agent/
+models.json`), then press `r` to reload without leaving the screen.
 
 ## Safety
 
 - Read-modify-write: unknown keys and file permissions are preserved.
 - A file that fails to parse is never overwritten.
 - Built-in providers are never touched.
+- A hand-written `models` list is never replaced; only caches marked
+  `modelsManagedBy` are.
 
 ## Tests
 

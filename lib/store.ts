@@ -97,3 +97,23 @@ function writeTextAtomic(path: string, text: string): void {
 export function messageOf(error: unknown): string {
 	return error instanceof Error ? error.message : String(error);
 }
+
+/**
+ * The source line a JSON.parse error points at, when the engine reports one
+ * ("... at position 5486 (line 215 column 9)"). Showing the broken line is how
+ * the user finds what to fix; this only reads, so the broken file stays untouched.
+ */
+export function errorLineSnippet(error: string | undefined, path: string): string | undefined {
+	const match = /line (\d+) column (\d+)/.exec(error ?? "");
+	if (!match) return undefined;
+	let text: string;
+	try {
+		text = readFileSync(path, "utf8");
+	} catch {
+		return undefined;
+	}
+	const line = text.split("\n")[Number(match[1]) - 1];
+	const trimmed = line?.trim();
+	if (!trimmed) return undefined;
+	return `${match[1]}: ${trimmed}`;
+}
