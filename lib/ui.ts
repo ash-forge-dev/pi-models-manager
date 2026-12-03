@@ -790,6 +790,7 @@ export class ModelsManagerComponent implements Component, Focusable {
 				[
 					this.keyHint("enter", "edit", "accent"),
 					this.keyHint("tab/←→", "endpoint"),
+					this.keyHint("shift ↑↓", "order"),
 					this.keyHint("n", "new", "success"),
 					this.keyHint("e", "edit endpoint"),
 					this.keyHint("r", "rescan", "warning"),
@@ -941,7 +942,7 @@ export class ModelsManagerComponent implements Component, Focusable {
 			return;
 		}
 		if (this.pendingDelete) {
-			const confirmed = matchesKey(data, Key.shift("d")) || data === "D";
+			const confirmed = data === "D";
 			const target = this.pendingDelete;
 			this.pendingDelete = undefined;
 			if (!confirmed) {
@@ -963,7 +964,7 @@ export class ModelsManagerComponent implements Component, Focusable {
 			}
 			return;
 		}
-		if (matchesKey(data, Key.shift("d")) || data === "D") {
+		if (data === "D") {
 			const endpoint = this.currentEndpoint();
 			if (!endpoint) return;
 			if (!endpoint.inModelsJson) {
