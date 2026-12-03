@@ -1063,7 +1063,7 @@ export class ModelsManagerComponent implements Component, Focusable {
 
 	private startFilter(): void {
 		const input = new Input({ placeholder: "filter model id" });
-		input.setValue(this.filter ?? "");
+		input.setValue("");
 		input.focused = true;
 		input.onSubmit = (value: string) => {
 			this.filterInput = undefined;
@@ -1074,11 +1074,8 @@ export class ModelsManagerComponent implements Component, Focusable {
 			this.invalidate();
 		};
 		input.onEscape = () => {
+			// Cancel only: a filter already applied stays until an empty submit clears it.
 			this.filterInput = undefined;
-			this.filter = undefined;
-			this.rowIndex = 0;
-			this.rebuildRows();
-			this.rebuildFields();
 			this.invalidate();
 		};
 		this.filterInput = input;

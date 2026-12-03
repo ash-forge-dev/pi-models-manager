@@ -300,6 +300,10 @@ console.log(`sandbox: ${agentDir}\n`);
 	await s.press("f", "r", "e", "a", "s", ENTER);
 	const filtered = s.render().join("\n");
 	check("filter narrows the list", filtered.includes("vendor::reasoner") && !filtered.includes("vendor::chat"), filtered.split("\n")[3]);
+	await s.press("f", ESC);
+	check("cancelling a new filter keeps the applied one", !s.render().join("\n").includes("vendor::chat"));
+	await s.press("f", ENTER); // an empty submit clears it
+	check("f starts empty", s.render().join("\n").includes("vendor::chat"), s.render().join("\n"));
 	await s.press("v");
 	await new Promise((r) => setTimeout(r, 600));
 	const checks = s.render().join("\n");
@@ -603,7 +607,7 @@ console.log(`sandbox: ${agentDir}\n`);
 	await s.press("f", "z", "z", ENTER);
 	const empty = s.render().join("\n");
 	check("the empty state points at the fix", empty.includes("fix models.json above"), empty.split("\n").slice(3, 6).join(" | "));
-	await s.press("f", ESC); // esc in the filter clears it, even prefilled
+	await s.press("f", ENTER); // empty submit clears the filter
 
 	// Fixing the file outside the screen is picked up by r.
 	writeFileSync(join(agentDir, "models.json"), `${JSON.stringify(baseModelsJson(), null, 2)}\n`);
