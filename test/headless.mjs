@@ -225,17 +225,7 @@ console.log(`sandbox: ${agentDir}\n`);
 		enabledModels: ["local-endpoint/vendor::chat", "local-endpoint/vendor::reasoner"],
 		packages: ["npm:keep-me"],
 	});
-	await s.press(DOWN, ENTER); // into the field form, on name
-	await s.press(TAB);
-	check("tab moves to the next field", s.render().join("\n").includes("▸ context"), s.render().join("\n"));
-	await s.press(TAB);
-	check("tab moves again", s.render().join("\n").includes("▸ maxTokens"), s.render().join("\n"));
-	await s.press(RIGHT);
-	check("right arrow moves to the next field", s.render().join("\n").includes("▸ reasoning"), s.render().join("\n"));
-	await s.press(LEFT, LEFT, LEFT, LEFT); // back to name, then wrap
-	check("left arrow wraps to the last field", s.render().join("\n").includes("▸ think max"), s.render().join("\n"));
-	await s.press(TAB, TAB, TAB); // wrap to name, then context, maxTokens
-	await s.press(ENTER); // edit maxTokens
+	await s.press(DOWN, ENTER, DOWN, DOWN, ENTER); // form → maxTokens
 	await s.press("7", "7", "7", ENTER);
 	const overrides = readModels().providers["local-endpoint"].modelOverrides;
 	check("edit writes modelOverrides entry", overrides["vendor::reasoner"].maxTokens === 777, JSON.stringify(overrides["vendor::reasoner"]));
@@ -401,6 +391,14 @@ console.log(`sandbox: ${agentDir}\n`);
 
 	await s.press("]");
 	check("] switches to the next endpoint", s.render()[0].includes("2/2") && s.render()[0].includes("second"), s.render()[0]);
+
+	await s.press(LEFT);
+	check("left arrow switches to the previous endpoint", s.render()[0].includes("1/2"), s.render()[0]);
+	await s.press(TAB);
+	check("tab switches to the next endpoint", s.render()[0].includes("2/2"), s.render()[0]);
+	await s.press(RIGHT);
+	check("right arrow wraps to the first endpoint", s.render()[0].includes("1/2"), s.render()[0]);
+	await s.press(TAB); // back to second for the endpoint pane checks
 
 	await s.press("e");
 	const pane = s.render().join("\n");
@@ -661,7 +659,7 @@ console.log(`sandbox: ${agentDir}\n`);
 	check("rescan reports success", s.render().join("\n").includes("rescanned 2 model(s)"), s.render().join("\n"));
 	await s.press(ESC); // back to the models screen, where the hint line lives
 	const footer = s.render(200).join("\n");
-	check("footer uses rescan and scope", footer.includes("r rescan") && footer.includes("space scope"), footer);
+	check("footer uses endpoint, rescan and scope", footer.includes("tab/←→ endpoint") && footer.includes("r rescan") && footer.includes("space scope"), footer);
 
 	// A later rescan drops ids the endpoint no longer reports.
 	served.data = [{ id: "fresh::c", context_length: 16384 }];

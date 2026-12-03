@@ -38,7 +38,7 @@ discovered automatically.
 | Key | |
 | --- | --- |
 | `enter` | enter the fields / edit the focused value |
-| `tab` / `←` `→` | cycle a field's values (`tab` = next) |
+| `tab` / `←` `→` | cycle endpoints (`tab` = next, same as `]`) |
 | `n` | new endpoint |
 | `e` | edit endpoint settings |
 | `r` | rescan: adopt a static list if needed, then rediscover |

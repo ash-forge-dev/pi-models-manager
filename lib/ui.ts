@@ -364,14 +364,6 @@ export class ModelsManagerComponent implements Component, Focusable {
 		});
 	}
 
-	/** Move the field cursor, wrapping at the ends. */
-	private moveField(delta: 1 | -1): void {
-		if (this.fields.length === 0) return;
-		this.focus = "form";
-		this.fieldIndex = (this.fieldIndex + delta + this.fields.length) % this.fields.length;
-		this.invalidate();
-	}
-
 	private addEndpoint(): void {
 		this.startPrompt("new provider id", "", (rawId) => {
 			const id = rawId.trim();
@@ -771,7 +763,7 @@ export class ModelsManagerComponent implements Component, Focusable {
 					[
 						this.keyHint("↑↓", "field"),
 						this.keyHint("enter", "edit", "accent"),
-						this.keyHint("tab/←→", "field"),
+						this.keyHint("tab/←→", "endpoint"),
 						this.keyHint("space", "value", "accent"),
 						this.keyHint("x", "reset", "warning"),
 						this.keyHint("r", "rescan", "warning"),
@@ -797,7 +789,7 @@ export class ModelsManagerComponent implements Component, Focusable {
 			...this.hint(
 				[
 					this.keyHint("enter", "edit", "accent"),
-					this.keyHint("tab/←→", "cycle"),
+					this.keyHint("tab/←→", "endpoint"),
 					this.keyHint("n", "new", "success"),
 					this.keyHint("e", "edit endpoint"),
 					this.keyHint("r", "rescan", "warning"),
@@ -874,7 +866,7 @@ export class ModelsManagerComponent implements Component, Focusable {
 			this.done({ settingsChanged: this.settingsChanged });
 			return;
 		}
-		if (matchesKey(data, Key.tab)) return this.moveField(1);
+		if (matchesKey(data, Key.tab)) return this.switchEndpoint(1);
 		if (matchesKey(data, Key.up)) return this.move(-1);
 		if (matchesKey(data, Key.down)) return this.move(1);
 		if (matchesKey(data, Key.pageUp)) return this.move(-MAX_ROWS);
@@ -914,8 +906,8 @@ export class ModelsManagerComponent implements Component, Focusable {
 			this.activateField();
 			return;
 		}
-		if (matchesKey(data, Key.right)) return this.moveField(1);
-		if (matchesKey(data, Key.left)) return this.moveField(-1);
+		if (matchesKey(data, Key.right)) return this.switchEndpoint(1);
+		if (matchesKey(data, Key.left)) return this.switchEndpoint(-1);
 	}
 
 	private handleFormInput(data: string): void {
@@ -988,8 +980,8 @@ export class ModelsManagerComponent implements Component, Focusable {
 		if (matchesKey(data, "x")) return this.clearField();
 		if (matchesKey(data, "r")) return this.rescanEndpoint();
 		if (matchesKey(data, "v")) return this.openDiagnostics();
-		if (matchesKey(data, Key.tab) || matchesKey(data, Key.right)) return this.moveField(1);
-		if (matchesKey(data, Key.left)) return this.moveField(-1);
+		if (matchesKey(data, Key.tab) || matchesKey(data, Key.right)) return this.switchEndpoint(1);
+		if (matchesKey(data, Key.left)) return this.switchEndpoint(-1);
 		if (matchesKey(data, Key.space)) return this.stepField(1);
 		if (matchesKey(data, Key.enter)) this.activateField();
 	}
