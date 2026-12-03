@@ -205,6 +205,9 @@ const readModels = () => JSON.parse(readFileSync(join(agentDir, "models.json"), 
 const readSettings = () => JSON.parse(readFileSync(join(agentDir, "settings.json"), "utf8"));
 
 const DOWN = "\u001b[B";
+const RIGHT = "\u001b[C";
+const LEFT = "\u001b[D";
+const TAB = "\t";
 const ENTER = "\r";
 const ESC = "\u001b";
 const SHIFT_DOWN = "\u001b[1;2B";
@@ -222,7 +225,17 @@ console.log(`sandbox: ${agentDir}\n`);
 		enabledModels: ["local-endpoint/vendor::chat", "local-endpoint/vendor::reasoner"],
 		packages: ["npm:keep-me"],
 	});
-	await s.press(DOWN, ENTER, DOWN, DOWN, ENTER); // form → maxTokens
+	await s.press(DOWN, ENTER); // into the field form, on name
+	await s.press(TAB);
+	check("tab moves to the next field", s.render().join("\n").includes("▸ context"), s.render().join("\n"));
+	await s.press(TAB);
+	check("tab moves again", s.render().join("\n").includes("▸ maxTokens"), s.render().join("\n"));
+	await s.press(RIGHT);
+	check("right arrow moves to the next field", s.render().join("\n").includes("▸ reasoning"), s.render().join("\n"));
+	await s.press(LEFT, LEFT, LEFT, LEFT); // back to name, then wrap
+	check("left arrow wraps to the last field", s.render().join("\n").includes("▸ think max"), s.render().join("\n"));
+	await s.press(TAB, TAB, TAB); // wrap to name, then context, maxTokens
+	await s.press(ENTER); // edit maxTokens
 	await s.press("7", "7", "7", ENTER);
 	const overrides = readModels().providers["local-endpoint"].modelOverrides;
 	check("edit writes modelOverrides entry", overrides["vendor::reasoner"].maxTokens === 777, JSON.stringify(overrides["vendor::reasoner"]));
