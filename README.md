@@ -47,7 +47,6 @@ discovered automatically.
 | `x` | clear overrides |
 | `↑` `↓` | move between models |
 | `shift ↑↓` | reorder in the scope |
-| `[` `]` | switch endpoint |
 | `/` | filter |
 | `D` `D` | delete endpoint (in endpoint screen) |
 | `esc` / `q` | back / close |
@@ -88,7 +87,7 @@ and maps what the server reports. Missing limits fall back to 32768 context /
 ## When models.json does not parse
 
 pi cannot read a models.json with a syntax error, so it launches with none of those
-providers — the model picker is empty and `[` `]` has nothing to switch to. `/mm`
+providers — the model picker is empty and `tab`/`←`/`→` have nothing to switch to. `/mm`
 cannot fix it either: every write is refused until the file parses again. The screen
 shows the parse error and the offending line; fix the file by hand (`~/.pi/agent/
 models.json`), then press `r` to reload without leaving the screen.

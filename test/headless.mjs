@@ -389,8 +389,8 @@ console.log(`sandbox: ${agentDir}\n`);
 	check("legend explains the column flags", /R reasoning/.test(initial) && /V vision/.test(initial) && /D default/.test(initial), initial.split("\n").slice(-2).join(" | "));
 	check("header advertises the endpoint count", initial.includes("1/2"), initial.split("\n")[0]);
 
-	await s.press("]");
-	check("] switches to the next endpoint", s.render()[0].includes("2/2") && s.render()[0].includes("second"), s.render()[0]);
+	await s.press(TAB);
+	check("tab switches to the next endpoint", s.render()[0].includes("2/2") && s.render()[0].includes("second"), s.render()[0]);
 
 	await s.press(LEFT);
 	check("left arrow switches to the previous endpoint", s.render()[0].includes("1/2"), s.render()[0]);
@@ -645,7 +645,7 @@ console.log(`sandbox: ${agentDir}\n`);
 		},
 	};
 	const s = await session(doc, {});
-	await s.press("]", "e"); // the registry stub also contributes local-endpoint
+	await s.press(TAB, "e"); // the registry stub also contributes local-endpoint
 	check("a static list is offered for rescan", s.render().join("\n").includes("static list — a rescans"), s.render().join("\n"));
 	await s.press("r"); // r now adopts a static list and then rediscovers
 	await new Promise((resolve) => setTimeout(resolve, 300));

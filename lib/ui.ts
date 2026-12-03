@@ -873,8 +873,6 @@ export class ModelsManagerComponent implements Component, Focusable {
 		if (matchesKey(data, Key.pageDown)) return this.move(MAX_ROWS);
 		if (matchesKey(data, Key.shift("up"))) return this.reorderScope(-1);
 		if (matchesKey(data, Key.shift("down"))) return this.reorderScope(1);
-		if (matchesKey(data, Key.leftbracket)) return this.switchEndpoint(-1);
-		if (matchesKey(data, Key.rightbracket)) return this.switchEndpoint(1);
 		if (matchesKey(data, Key.slash)) return this.startFilter();
 		if (matchesKey(data, "r")) return this.rescanEndpoint();
 		if (matchesKey(data, "n")) return this.addEndpoint();
