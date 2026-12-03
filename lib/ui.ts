@@ -37,6 +37,8 @@ import { asObject, clip, fit, formatTokens, type JsonObject } from "./util.ts";
  */
 const LEGEND = ["● in cycle", "○ out", "* overridden", "R reasoning", "V vision", "A usable", "D default"] as const;
 
+type HintColor = "accent" | "text" | "muted" | "dim" | "success" | "warning" | "error";
+
 const MAX_ROWS = 8;
 const MAX_FIELDS = 9;
 const LABEL_WIDTH = 24;
@@ -756,19 +758,37 @@ export class ModelsManagerComponent implements Component, Focusable {
 			return lines;
 		}
 		if (this.pane === "diagnostics") {
-			for (const line of this.hint(["↑↓ scroll", "r rerun", "esc back", "q close"], width)) {
-				lines.push(this.theme.fg("dim", line));
-			}
+			lines.push(
+				...this.hint(
+					[
+						this.keyHint("↑↓", "scroll"),
+						this.keyHint("r", "rerun", "accent"),
+						this.keyHint("esc", "back"),
+						this.keyHint("q", "close", "dim"),
+					],
+					width,
+				),
+			);
 			if (this.message) lines.push(...this.colorMessage(this.message, width));
 			return lines;
 		}
 		if (this.pane === "endpoint") {
-			for (const line of this.hint(
-				["↑↓ field", "enter edit", "space/←→ cycle", "x reset", "a rescan", "D delete", "v checks", "esc back", "q close"],
-				width,
-			)) {
-				lines.push(this.theme.fg("dim", line));
-			}
+			lines.push(
+				...this.hint(
+					[
+						this.keyHint("↑↓", "field"),
+						this.keyHint("enter", "edit", "accent"),
+						this.keyHint("space/←→", "cycle"),
+						this.keyHint("x", "reset", "warning"),
+						this.keyHint("a", "rescan", "warning"),
+						this.keyHint("D", "delete", "error"),
+						this.keyHint("v", "checks", "accent"),
+						this.keyHint("esc", "back"),
+						this.keyHint("q", "close", "dim"),
+					],
+					width,
+				),
+			);
 			if (this.pendingDelete) {
 				lines.push(...this.wrap(`  press D again to delete ${this.pendingDelete} (any other key cancels)`, width, 2).map((line) => this.theme.fg("warning", line)));
 			} else if (this.message) {
@@ -779,18 +799,35 @@ export class ModelsManagerComponent implements Component, Focusable {
 			return lines;
 		}
 
-		for (const line of this.hint(
-			["↑↓ move", "tab/enter edit", "space cycle", "[ ] endpoint", "n new", "e endpoint", "v checks", "r discover", "a rescan", "x reset", "q close"],
-			width,
-		)) {
-			lines.push(this.theme.fg("dim", line));
-		}
+		lines.push(
+			...this.hint(
+				[
+					this.keyHint("↑↓", "move"),
+					this.keyHint("tab/enter", "edit", "accent"),
+					this.keyHint("space", "cycle"),
+					this.keyHint("[ ]", "endpoint"),
+					this.keyHint("n", "new", "success"),
+					this.keyHint("e", "endpoint"),
+					this.keyHint("v", "checks", "accent"),
+					this.keyHint("r", "discover", "accent"),
+					this.keyHint("a", "rescan", "warning"),
+					this.keyHint("x", "reset", "warning"),
+					this.keyHint("q", "close", "dim"),
+				],
+				width,
+			),
+		);
 		const hint = this.focus === "form" ? this.fields[this.fieldIndex]?.hint : undefined;
 		if (this.message) lines.push(...this.colorMessage(this.message, width));
 		else if (hint) lines.push(...this.wrap(`  ${hint}`, width, 2).map((line) => this.theme.fg("dim", line)));
 		else if (this.busy) lines.push(this.theme.fg("dim", "  working…"));
 		else lines.push(...this.hint(LEGEND, width).map((line) => this.theme.fg("dim", line)));
 		return lines;
+	}
+
+	/** A footer hint with a colored key and a semantically colored action. */
+	private keyHint(key: string, label: string, color: HintColor = "muted"): string {
+		return `${this.theme.fg("accent", key)} ${this.theme.fg(color, label)}`;
 	}
 
 	private colorMessage(message: Message, width: number): string[] {
