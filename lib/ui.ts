@@ -2,7 +2,7 @@
 //
 // One provider per screen: its models listed above, the highlighted model's
 // overridable fields below. Every field write goes straight to models.json (or
-// settings.json for the cycle scope), then the registry is refreshed so the table
+// settings.json for the model scope), then the registry is refreshed so the table
 // immediately shows the effect.
 import type { ExtensionUIContext, ModelRegistry, Theme } from "@earendil-works/pi-coding-agent";
 import type { Component, Focusable, KeybindingsManager, TUI } from "@earendil-works/pi-tui";
@@ -35,7 +35,7 @@ import { asObject, clip, fit, formatTokens, type JsonObject } from "./util.ts";
  * `D` is read-only here: the default model belongs to /model, and having two writers
  * for defaultProvider/defaultModel is how the value silently diverges.
  */
-const LEGEND = ["● in cycle", "○ out", "* overridden", "R reasoning", "V vision", "A usable", "D default"] as const;
+const LEGEND = ["● in scope", "○ out", "* overridden", "R reasoning", "V vision", "A usable", "D default"] as const;
 
 type HintColor = "accent" | "text" | "muted" | "dim" | "success" | "warning" | "error";
 
@@ -51,12 +51,10 @@ export interface ManagerHost {
 	saveModels(mutate: (models: JsonObject) => void): Promise<void>;
 	/** Persist a settings.json change. */
 	saveSettings(mutate: (settings: JsonObject) => void): Promise<void>;
-	/** Re-run discovery for one provider, returning human-readable problems. */
-	refreshEndpoint(providerId: string): Promise<string[]>;
+	/** Adopt a hand-written list if needed, then rediscover one endpoint. */
+	rescanEndpoint(providerId: string): Promise<{ migrated: number; problems: string[] }>;
 	/** Take ownership of discovery for a provider this tool just created. */
 	adoptEndpoint?(providerId: string): Promise<void>;
-	/** Convert a hand-written models list to overrides, then rescan the endpoint. */
-	rescanStaticEndpoint?(providerId: string): Promise<number>;
 	/** Delete a provider block (and its scope patterns). */
 	removeEndpoint?(providerId: string): Promise<void>;
 }
@@ -272,7 +270,7 @@ export class ModelsManagerComponent implements Component, Focusable {
 		this.settingsChanged = true;
 		this.enqueue(
 			() => this.host.saveSettings((settings) => setEnabledModels(settings, next)),
-			wasInScope ? "removed from cycle scope" : "added to cycle scope",
+			wasInScope ? "removed from model scope" : "added to model scope",
 		);
 	}
 
@@ -281,7 +279,7 @@ export class ModelsManagerComponent implements Component, Focusable {
 		if (!context) return;
 		const next = moveModelInScope(this.scope, context.args, delta);
 		this.settingsChanged = true;
-		this.enqueue(() => this.host.saveSettings((settings) => setEnabledModels(settings, next)), "cycle order updated");
+		this.enqueue(() => this.host.saveSettings((settings) => setEnabledModels(settings, next)), "scope order updated");
 	}
 
 	private resetOverrides(): void {
@@ -299,38 +297,24 @@ export class ModelsManagerComponent implements Component, Focusable {
 		);
 	}
 
-	private refreshEndpoint(): void {
+	private rescanEndpoint(): void {
 		const endpoint = this.currentEndpoint();
 		if (!endpoint) return;
 		this.enqueue(async () => {
-			const problems = await this.host.refreshEndpoint(endpoint.id);
+			const { migrated, problems } = await this.host.rescanEndpoint(endpoint.id);
 			// Config files may have changed outside this screen — the parse-error banner
 			// tells the user to fix models.json by hand — so re-read them here.
 			await this.load();
 			this.message =
 				problems.length > 0
-					? { text: `refresh problems: ${problems.join("; ")}`, kind: "error" }
-					: { text: `re-discovered ${endpoint.id}`, kind: "success" };
-		});
-	}
-
-	private rescanEndpointModels(): void {
-		const endpoint = this.currentEndpoint();
-		if (!endpoint) return;
-		if (!endpoint.rescanAvailable) {
-			this.message = {
-				text: endpoint.managed ? "already discovery-backed" : "no hand-written models list to rescan",
-				kind: "info",
-			};
-			this.invalidate();
-			return;
-		}
-		this.enqueue(async () => {
-			const migrated = (await this.host.rescanStaticEndpoint?.(endpoint.id)) ?? 0;
-			this.message = {
-				text: `rescanned ${migrated} model(s) — metadata kept in overrides`,
-				kind: "success",
-			};
+					? { text: `rescan problems: ${problems.join("; ")}`, kind: "error" }
+					: {
+							text:
+								migrated > 0
+									? `rescanned ${migrated} model(s) — metadata kept in overrides`
+									: `rescanned ${endpoint.id}`,
+								kind: "success",
+							};
 		});
 	}
 
@@ -467,7 +451,7 @@ export class ModelsManagerComponent implements Component, Focusable {
 				: "no credentials (apiKey in models.json, /login, or the provider's env var)",
 		);
 		add(endpoint.models > 0 ? "ok" : "warn", `${endpoint.models} model(s) in registry, ${endpoint.available} usable`);
-		add("info", this.scope && this.scope.length > 0 ? `cycle scope: ${this.scope.length} pattern(s)` : "cycle scope: all usable models (enabledModels unset)");
+		add("info", this.scope && this.scope.length > 0 ? `model scope: ${this.scope.length} pattern(s)` : "model scope: all usable models (enabledModels unset)");
 
 		const row = this.currentRow();
 		if (row) {
@@ -545,10 +529,11 @@ export class ModelsManagerComponent implements Component, Focusable {
 		// Wrap by fragment, never mid-phrase: a legend that reads "… V vision · A" /
 		// "usable · D default" is worse than dropping the tail of the list.
 		const budget = Math.max(8, width - 2);
+		const separator = this.theme.fg("muted", " · ");
 		const lines: string[] = [];
 		let current = "";
 		for (const part of parts) {
-			const candidate = current === "" ? part : `${current} · ${part}`;
+			const candidate = current === "" ? part : `${current}${separator}${part}`;
 			if (visibleWidth(candidate) <= budget) {
 				current = candidate;
 				continue;
@@ -582,7 +567,7 @@ export class ModelsManagerComponent implements Component, Focusable {
 		if (this.pane === "models") {
 			if (this.rows.length > 0) {
 				const inScope = this.rows.filter((row) => isModelInScope(this.scope, row.provider, row.id)).length;
-				parts.push(`${inScope}/${this.rows.length} models in cycle`);
+				parts.push(`${inScope}/${this.rows.length} models in scope`);
 			}
 			if (this.filter) parts.push(`filter "${this.filter}"`);
 		}
@@ -778,9 +763,9 @@ export class ModelsManagerComponent implements Component, Focusable {
 					[
 						this.keyHint("↑↓", "field"),
 						this.keyHint("enter", "edit", "accent"),
-						this.keyHint("space/←→", "cycle"),
+						this.keyHint("tab/space/←→", "cycle"),
 						this.keyHint("x", "reset", "warning"),
-						this.keyHint("a", "rescan", "warning"),
+						this.keyHint("r", "rescan", "warning"),
 						this.keyHint("D", "delete", "error"),
 						this.keyHint("v", "checks", "accent"),
 						this.keyHint("esc", "back"),
@@ -802,15 +787,13 @@ export class ModelsManagerComponent implements Component, Focusable {
 		lines.push(
 			...this.hint(
 				[
-					this.keyHint("↑↓", "move"),
-					this.keyHint("tab/enter", "edit", "accent"),
-					this.keyHint("space", "cycle"),
-					this.keyHint("[ ]", "endpoint"),
+					this.keyHint("enter", "edit", "accent"),
+					this.keyHint("tab/←→", "cycle"),
 					this.keyHint("n", "new", "success"),
-					this.keyHint("e", "endpoint"),
+					this.keyHint("e", "edit endpoint"),
+					this.keyHint("r", "rescan", "warning"),
+					this.keyHint("space", "scope"),
 					this.keyHint("v", "checks", "accent"),
-					this.keyHint("r", "discover", "accent"),
-					this.keyHint("a", "rescan", "warning"),
 					this.keyHint("x", "reset", "warning"),
 					this.keyHint("q", "close", "dim"),
 				],
@@ -826,7 +809,7 @@ export class ModelsManagerComponent implements Component, Focusable {
 	}
 
 	/** A footer hint with a colored key and a semantically colored action. */
-	private keyHint(key: string, label: string, color: HintColor = "muted"): string {
+	private keyHint(key: string, label: string, color: HintColor = "text"): string {
 		return `${this.theme.fg("accent", key)} ${this.theme.fg(color, label)}`;
 	}
 
@@ -883,8 +866,7 @@ export class ModelsManagerComponent implements Component, Focusable {
 			return;
 		}
 		if (matchesKey(data, Key.tab)) {
-			if (this.fields.length > 0) this.focus = this.focus === "list" ? "form" : "list";
-			this.invalidate();
+			if (this.focus === "form") this.stepField(1);
 			return;
 		}
 		if (matchesKey(data, Key.up)) return this.move(-1);
@@ -896,8 +878,7 @@ export class ModelsManagerComponent implements Component, Focusable {
 		if (matchesKey(data, Key.leftbracket)) return this.switchEndpoint(-1);
 		if (matchesKey(data, Key.rightbracket)) return this.switchEndpoint(1);
 		if (matchesKey(data, Key.slash)) return this.startFilter();
-		if (matchesKey(data, "r")) return this.refreshEndpoint();
-		if (matchesKey(data, "a")) return this.rescanEndpointModels();
+		if (matchesKey(data, "r")) return this.rescanEndpoint();
 		if (matchesKey(data, "n")) return this.addEndpoint();
 		if (matchesKey(data, "e")) {
 			this.pane = "endpoint";
@@ -1004,10 +985,9 @@ export class ModelsManagerComponent implements Component, Focusable {
 			return;
 		}
 		if (matchesKey(data, "x")) return this.clearField();
-		if (matchesKey(data, "r")) return this.refreshEndpoint();
-		if (matchesKey(data, "a")) return this.rescanEndpointModels();
+		if (matchesKey(data, "r")) return this.rescanEndpoint();
 		if (matchesKey(data, "v")) return this.openDiagnostics();
-		if (matchesKey(data, Key.space) || matchesKey(data, Key.right)) return this.stepField(1);
+		if (matchesKey(data, Key.tab) || matchesKey(data, Key.space) || matchesKey(data, Key.right)) return this.stepField(1);
 		if (matchesKey(data, Key.left)) return this.stepField(-1);
 		if (matchesKey(data, Key.enter)) this.activateField();
 	}

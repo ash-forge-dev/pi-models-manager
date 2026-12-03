@@ -5,7 +5,7 @@ JSON across several files.
 
 ```
 pi → /mm
-┌ Models · local-endpoint ──────────────────── 3/3 in cycle · auth ok ┐
+┌ Models · local-endpoint ──────────────────── 3/3 in scope · auth ok ┐
 │   model                             ctx     out  RVAD              │
 │ ▸ ● vendor::chat                    1.0M   100k  RVA·              │
 │   ● * vendor::reasoner              262k    50k  R·A·              │
@@ -17,7 +17,7 @@ pi → /mm
 └─────────────────────────────────────────────────────────────────────┘
 ```
 
-`●` in cycle · `○` not · `*` overridden · `R` reasoning · `V` vision · `A` usable
+`●` in scope · `○` not · `*` overridden · `R` reasoning · `V` vision · `A` usable
 · `D` default
 
 ## Install
@@ -37,18 +37,17 @@ discovered automatically.
 
 | Key | |
 | --- | --- |
-| `↑` `↓` | move |
-| `tab` / `enter` | list ↔ fields |
-| `enter` | edit value |
-| `space` | cycle scope (list) / toggle value (field) |
-| `shift ↑↓` | reorder in the cycle |
-| `[` `]` | switch endpoint |
-| `e` | endpoint settings |
+| `enter` | enter the fields / edit the focused value |
+| `tab` / `←` `→` | cycle a field's values (`tab` = next) |
 | `n` | new endpoint |
+| `e` | edit endpoint settings |
+| `r` | rescan: adopt a static list if needed, then rediscover |
+| `space` | add/remove the model from the enabledModels scope |
 | `v` | run checks |
-| `r` | re-discover the endpoint's models, re-reading both config files |
-| `a` | rescan a hand-written models list into discovery |
 | `x` | clear overrides |
+| `↑` `↓` | move between models |
+| `shift ↑↓` | reorder in the scope |
+| `[` `]` | switch endpoint |
 | `/` | filter |
 | `D` `D` | delete endpoint (in endpoint screen) |
 | `esc` / `q` | back / close |
@@ -57,15 +56,15 @@ discovered automatically.
 
 - `~/.pi/agent/models.json` → `providers.<id>`. Per-model values go in
   `modelOverrides`, which pi applies last, so they survive rediscovery.
-- `~/.pi/agent/settings.json` → `enabledModels`, the Ctrl+P cycle and its order.
+- `~/.pi/agent/settings.json` → `enabledModels`, the model scope and its order.
 
-### Rescan a static list
+### Rescan
 
-If an endpoint already has a hand-written `models` array, `/mm` leaves it alone.
-Press `a` on that endpoint to rescan it: each entry's metadata moves into
-`modelOverrides`, the block is marked discovery-managed, and the list is refetched.
-Existing override keys win, so hand-tuned values survive; new models from the
-endpoint show up from then on.
+`r` handles both cases. For a hand-written `models` array, each entry's metadata
+moves into `modelOverrides`, the block is marked discovery-managed, and the list is
+refetched. For an already-managed endpoint it just refetches. Existing override keys
+win, so hand-tuned values survive. Ids the endpoint no longer reports disappear from
+the cached list; their overrides stay visible in `/mm` for manual cleanup.
 
 Two things happen without asking:
 

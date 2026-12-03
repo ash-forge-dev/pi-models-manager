@@ -83,9 +83,10 @@ const baseModelsJson = () => ({
 	},
 });
 
-/** Registry stub that, like pi, applies models.json modelOverrides last. */
-function makeRegistry() {
+/** Registry stub that, like pi, applies modelOverrides last and calls refreshModels. */
+function makeRegistry(providers = new Map()) {
 	const builtins = [chat("anthropic", "claude-sonnet-4-5"), chat("openai", "gpt-5.2")];
+	let dynamic = [];
 	const compose = () => {
 		let doc = { providers: {} };
 		try {
@@ -93,7 +94,7 @@ function makeRegistry() {
 		} catch {
 			// keep empty
 		}
-		return [...providerModels, ...builtins].map((model) => {
+		return [...providerModels, ...dynamic, ...builtins].map((model) => {
 			const override = doc.providers?.[model.provider]?.modelOverrides?.[model.id];
 			if (!override) return model;
 			const known = {};
@@ -106,12 +107,24 @@ function makeRegistry() {
 	return {
 		getAll: compose,
 		getAvailable: compose,
-		getRegisteredProviderIds: () => ["local-endpoint"],
+		getRegisteredProviderIds: () => [...new Set(["local-endpoint", ...providers.keys()])],
 		getProviderAuthStatus: () => ({ configured: true, source: "models_json_key", label: "models.json apiKey" }),
 		getProvider: (id) => ({ id, name: id, baseUrl: "http://127.0.0.1:9/v1" }),
 		getProviderDisplayName: (id) => id,
 		getError: () => undefined,
-		refresh: async () => ({ aborted: false, errors: new Map() }),
+		refresh: async ({ providers: ids, allowNetwork } = {}) => {
+			if (allowNetwork) {
+				const next = [];
+				for (const id of ids ?? providers.keys()) {
+					const config = providers.get(id);
+					if (!config?.refreshModels) continue;
+					const models = await config.refreshModels({ allowNetwork: true });
+					for (const model of models ?? []) next.push(chat(id, model.id, model));
+				}
+				dynamic = next;
+			}
+			return { aborted: false, errors: new Map() };
+		},
 		getApiKeyForProvider: async () => "test-key",
 		getApiKeyAndHeaders: async () => ({ ok: true, apiKey: "test-key", headers: {}, baseUrl: "http://127.0.0.1:9/v1" }),
 	};
@@ -165,7 +178,7 @@ async function session(models, settings) {
 		registerProvider: (name, config) => providers.set(name, config),
 		unregisterProvider: (name) => providers.delete(name),
 	});
-	const running = commands.get("mm").handler("", { mode: "tui", cwd, modelRegistry: makeRegistry(), ui });
+	const running = commands.get("mm").handler("", { mode: "tui", cwd, modelRegistry: makeRegistry(providers), ui });
 	await wait();
 	if (!state.component) throw new Error("component was not created");
 	state.providers = providers;
@@ -193,7 +206,6 @@ const readSettings = () => JSON.parse(readFileSync(join(agentDir, "settings.json
 
 const DOWN = "\u001b[B";
 const ENTER = "\r";
-const TAB = "\t";
 const ESC = "\u001b";
 const SHIFT_DOWN = "\u001b[1;2B";
 
@@ -210,7 +222,7 @@ console.log(`sandbox: ${agentDir}\n`);
 		enabledModels: ["local-endpoint/vendor::chat", "local-endpoint/vendor::reasoner"],
 		packages: ["npm:keep-me"],
 	});
-	await s.press(DOWN, TAB, DOWN, DOWN, ENTER); // form → maxTokens
+	await s.press(DOWN, ENTER, DOWN, DOWN, ENTER); // form → maxTokens
 	await s.press("7", "7", "7", ENTER);
 	const overrides = readModels().providers["local-endpoint"].modelOverrides;
 	check("edit writes modelOverrides entry", overrides["vendor::reasoner"].maxTokens === 777, JSON.stringify(overrides["vendor::reasoner"]));
@@ -297,7 +309,7 @@ console.log(`sandbox: ${agentDir}\n`);
 	// session is open, then attempt a write through the form.
 	const broken = await session(baseModelsJson(), { enabledModels: ["local-endpoint/vendor::chat"] });
 	writeFileSync(join(agentDir, "models.json"), '{ "providers": { oops\n');
-	await broken.press(TAB, DOWN, DOWN, ENTER); // maxTokens edit
+	await broken.press(ENTER, DOWN, DOWN, ENTER); // maxTokens edit
 	await broken.press("5", "5", "5", ENTER);
 	await wait();
 	check(
@@ -587,7 +599,7 @@ console.log(`sandbox: ${agentDir}\n`);
 	await s.press("r");
 	await new Promise((resolve) => setTimeout(resolve, 300));
 	const fixed = s.render().join("\n");
-	check("r reloads a fixed models.json", /1\/3 models in cycle/.test(fixed), fixed.split("\n")[0]);
+	check("r reloads a fixed models.json", /1\/3 models in scope/.test(fixed), fixed.split("\n")[0]);
 	check("the error banner is gone after r", !fixed.includes("does not parse"), fixed.split("\n").slice(0, 3).join(" | "));
 	await s.press("q");
 	await s.close();
@@ -624,7 +636,7 @@ console.log(`sandbox: ${agentDir}\n`);
 	const s = await session(doc, {});
 	await s.press("]", "e"); // the registry stub also contributes local-endpoint
 	check("a static list is offered for rescan", s.render().join("\n").includes("static list — a rescans"), s.render().join("\n"));
-	await s.press("a");
+	await s.press("r"); // r now adopts a static list and then rediscovers
 	await new Promise((resolve) => setTimeout(resolve, 300));
 	const block = readModels().providers["static-endpoint"];
 	check("discovery repopulates the model list", block?.models?.length === 2 && block.models.find((entry) => entry.id === "old::a")?.maxTokens === 16384, JSON.stringify(block?.models));
@@ -634,6 +646,17 @@ console.log(`sandbox: ${agentDir}\n`);
 	check("rescan keeps compat metadata", block?.modelOverrides?.["old::a"]?.compat?.thinkingFormat === "qwen");
 	check("discovery replaces the list with live models", block.models.some((entry) => entry.id === "fresh::c"), JSON.stringify(block.models));
 	check("rescan reports success", s.render().join("\n").includes("rescanned 2 model(s)"), s.render().join("\n"));
+	await s.press(ESC); // back to the models screen, where the hint line lives
+	const footer = s.render(200).join("\n");
+	check("footer uses rescan and scope", footer.includes("r rescan") && footer.includes("space scope"), footer);
+
+	// A later rescan drops ids the endpoint no longer reports.
+	served.data = [{ id: "fresh::c", context_length: 16384 }];
+	await s.press("r");
+	await new Promise((resolve) => setTimeout(resolve, 300));
+	const after = readModels().providers["static-endpoint"];
+	check("rescan removes models the endpoint no longer lists", after.models.length === 1 && after.models[0].id === "fresh::c", JSON.stringify(after.models));
+
 	await s.press("q");
 	await s.close();
 	server.close();

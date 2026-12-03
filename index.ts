@@ -2,7 +2,7 @@
 //
 // It edits the files pi already understands, so nothing here is a private format:
 //   ~/.pi/agent/models.json    provider connection + per-model modelOverrides
-//   ~/.pi/agent/settings.json  enabledModels (cycle scope) + default model
+//   ~/.pi/agent/settings.json  enabledModels (model scope) + default model
 //
 // It also discovers the model list itself (`GET <baseUrl>/models`) for custom
 // providers that nothing else registers, so a bare models.json provider block is
@@ -187,8 +187,19 @@ async function openManager(pi: ExtensionAPI, ctx: ExtensionCommandContext): Prom
 			updateJsonFile(settingsJsonPath(), mutate);
 		},
 
-		async refreshEndpoint(providerId) {
+		async rescanEndpoint(providerId) {
+			// One action for both cases: migrate a hand-written list if there is one,
+			// then force a fresh discovery. A broken models.json is left alone so the
+			// screen can still reload it and show the parse error.
+			let migrated = 0;
+			const read = readJsonFile(modelsJsonPath());
+			if (read.data && !read.error) {
+				updateJsonFile(modelsJsonPath(), (models) => {
+					migrated = rescanUserModels(models, providerId);
+				});
+			}
 			try {
+				if (migrated > 0) await ensureDiscovery(pi, ctx, providerId);
 				const result = await ctx.modelRegistry.refresh({
 					allowNetwork: true,
 					providers: [providerId],
@@ -199,9 +210,9 @@ async function openManager(pi: ExtensionAPI, ctx: ExtensionCommandContext): Prom
 					const count = ctx.modelRegistry.getAll().filter((model) => model.provider === providerId).length;
 					if (count === 0) problems.push("endpoint returned no usable models");
 				}
-				return problems;
+				return { migrated, problems };
 			} catch (error) {
-				return [error instanceof Error ? error.message : String(error)];
+				return { migrated, problems: [error instanceof Error ? error.message : String(error)] };
 			}
 		},
 
@@ -209,7 +220,7 @@ async function openManager(pi: ExtensionAPI, ctx: ExtensionCommandContext): Prom
 			updateJsonFile(modelsJsonPath(), (models) => {
 				deleteProviderBlock(models, providerId);
 			});
-			// Drop its cycle-scope patterns too, so settings.json does not keep dangling ids.
+			// Drop its model-scope patterns too, so settings.json does not keep dangling ids.
 			updateJsonFile(settingsJsonPath(), (settings) => {
 				const next = removeProviderFromScope(asStringArray(settings.enabledModels), providerId);
 				if (!next || next.length === 0) delete settings.enabledModels;
@@ -227,18 +238,6 @@ async function openManager(pi: ExtensionAPI, ctx: ExtensionCommandContext): Prom
 			await ctx.modelRegistry.refresh({ allowNetwork: true, providers: [providerId], force: true });
 		},
 
-		async rescanStaticEndpoint(providerId) {
-			// Convert hand-written metadata to overrides before discovery writes a
-			// fresh cache over the list. The marker makes ensureDiscovery take over.
-			let migrated = 0;
-			updateJsonFile(modelsJsonPath(), (models) => {
-				migrated = rescanUserModels(models, providerId);
-			});
-			if (migrated === 0) throw new Error(`${providerId} has no hand-written models list to rescan`);
-			await ensureDiscovery(pi, ctx, providerId);
-			await ctx.modelRegistry.refresh({ allowNetwork: true, providers: [providerId], force: true });
-			return migrated;
-		},
 	};
 
 	const result = await ctx.ui.custom<ManagerResult>(
@@ -274,7 +273,7 @@ export default function modelsManager(pi: ExtensionAPI): void {
 	});
 
 	pi.registerCommand("models-manager", {
-		description: "Manage models for your own endpoint: metadata, cycle scope, connection",
+		description: "Manage models for your own endpoint: metadata, model scope, connection",
 		handler: async (_args, ctx) => {
 			await openManager(pi, ctx);
 		},
