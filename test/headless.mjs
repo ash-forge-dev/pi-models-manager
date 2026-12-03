@@ -297,7 +297,7 @@ console.log(`sandbox: ${agentDir}\n`);
 // 5. Filtering, diagnostics, and unparsable config handling.
 {
 	const s = await session(baseModelsJson(), { enabledModels: ["local-endpoint/vendor::chat"] });
-	await s.press("/", "r", "e", "a", "s", ENTER);
+	await s.press("f", "r", "e", "a", "s", ENTER);
 	const filtered = s.render().join("\n");
 	check("filter narrows the list", filtered.includes("vendor::reasoner") && !filtered.includes("vendor::chat"), filtered.split("\n")[3]);
 	await s.press("v");
@@ -600,10 +600,10 @@ console.log(`sandbox: ${agentDir}\n`);
 	check("the banner explains providers are hidden", broken.includes("hidden until the file parses"), broken.split("\n").slice(0, 5).join(" | "));
 
 	// With the endpoint's rows filtered away, the empty state points at the fix.
-	await s.press("/", "z", "z", ENTER);
+	await s.press("f", "z", "z", ENTER);
 	const empty = s.render().join("\n");
 	check("the empty state points at the fix", empty.includes("fix models.json above"), empty.split("\n").slice(3, 6).join(" | "));
-	await s.press("/", ESC); // esc in the filter clears it, even prefilled
+	await s.press("f", ESC); // esc in the filter clears it, even prefilled
 
 	// Fixing the file outside the screen is picked up by r.
 	writeFileSync(join(agentDir, "models.json"), `${JSON.stringify(baseModelsJson(), null, 2)}\n`);

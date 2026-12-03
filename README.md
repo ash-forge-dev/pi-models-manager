@@ -47,7 +47,7 @@ discovered automatically.
 | `x` | clear overrides |
 | `↑` `↓` | move between models |
 | `shift ↑↓` | reorder in the scope |
-| `/` | filter |
+| `f` | filter |
 | `D` `D` | delete endpoint (in endpoint screen) |
 | `esc` / `q` | back / close |
 

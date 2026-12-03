@@ -798,6 +798,7 @@ export class ModelsManagerComponent implements Component, Focusable {
 					this.keyHint("e", "edit endpoint"),
 					this.keyHint("r", "rescan", "warning"),
 					this.keyHint("space", "scope"),
+					this.keyHint("f", "filter"),
 					this.keyHint("v", "checks", "accent"),
 					this.keyHint("x", "reset", "warning"),
 					this.keyHint("q", "close", "dim"),
@@ -879,7 +880,7 @@ export class ModelsManagerComponent implements Component, Focusable {
 		if (matchesKey(data, Key.pageDown)) return this.move(MAX_ROWS);
 		if (matchesKey(data, Key.shift("up"))) return this.reorderScope(-1);
 		if (matchesKey(data, Key.shift("down"))) return this.reorderScope(1);
-		if (matchesKey(data, Key.slash)) return this.startFilter();
+		if (matchesKey(data, "f")) return this.startFilter();
 		if (matchesKey(data, "r")) return this.rescanEndpoint();
 		if (matchesKey(data, "n")) return this.addEndpoint();
 		if (matchesKey(data, "e")) {
