@@ -593,7 +593,7 @@ console.log(`sandbox: ${agentDir}\n`);
 	await s.close();
 }
 
-// 15. Adopting a hand-written list moves its metadata to overrides, then discovers.
+// 15. Rescanning a hand-written list moves its metadata to overrides, then discovers.
 {
 	const served = { data: [{ id: "old::a", context_length: 4096 }, { id: "fresh::c", context_length: 16384 }] };
 	const server = createServer((request, response) => {
@@ -623,17 +623,17 @@ console.log(`sandbox: ${agentDir}\n`);
 	};
 	const s = await session(doc, {});
 	await s.press("]", "e"); // the registry stub also contributes local-endpoint
-	check("a static list is offered for adoption", s.render().join("\n").includes("static list — a adopts"), s.render().join("\n"));
+	check("a static list is offered for rescan", s.render().join("\n").includes("static list — a rescans"), s.render().join("\n"));
 	await s.press("a");
 	await new Promise((resolve) => setTimeout(resolve, 300));
 	const block = readModels().providers["static-endpoint"];
 	check("discovery repopulates the model list", block?.models?.length === 2 && block.models.find((entry) => entry.id === "old::a")?.maxTokens === 16384, JSON.stringify(block?.models));
-	check("adoption marks the block as managed", block?.modelsManagedBy === "models-manager", JSON.stringify(block));
-	check("adoption preserves hand-written metadata", block?.modelOverrides?.["old::a"]?.contextWindow === 4096 && block?.modelOverrides?.["old::b"]?.contextWindow === 8192, JSON.stringify(block?.modelOverrides));
+	check("rescan marks the block as managed", block?.modelsManagedBy === "models-manager", JSON.stringify(block));
+	check("rescan preserves hand-written metadata", block?.modelOverrides?.["old::a"]?.contextWindow === 4096 && block?.modelOverrides?.["old::b"]?.contextWindow === 8192, JSON.stringify(block?.modelOverrides));
 	check("existing override keys win", block?.modelOverrides?.["old::a"]?.maxTokens === 999, JSON.stringify(block?.modelOverrides?.["old::a"]));
-	check("adoption keeps compat metadata", block?.modelOverrides?.["old::a"]?.compat?.thinkingFormat === "qwen");
+	check("rescan keeps compat metadata", block?.modelOverrides?.["old::a"]?.compat?.thinkingFormat === "qwen");
 	check("discovery replaces the list with live models", block.models.some((entry) => entry.id === "fresh::c"), JSON.stringify(block.models));
-	check("adoption reports success", s.render().join("\n").includes("adopted 2 model(s)"), s.render().join("\n"));
+	check("rescan reports success", s.render().join("\n").includes("rescanned 2 model(s)"), s.render().join("\n"));
 	await s.press("q");
 	await s.close();
 	server.close();

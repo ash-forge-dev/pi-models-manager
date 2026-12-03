@@ -49,8 +49,8 @@ export interface EndpointRow {
 	registered: boolean;
 	/** This tool wrote the cached `models` list, so it keeps refreshing. */
 	managed: boolean;
-	/** A non-empty hand-written list that can be adopted. */
-	adoptable: boolean;
+	/** A non-empty hand-written list that can be rescanned. */
+	rescanAvailable: boolean;
 	models: number;
 	available: number;
 	authConfigured: boolean;
@@ -83,7 +83,7 @@ export function listEndpoints(registry: ModelRegistry, modelsJson: JsonObject): 
 			inModelsJson: id in providerBlocks,
 			registered: registered.has(id),
 			managed: block[MANAGED_MODELS_KEY] === MANAGER_ID,
-			adoptable: isUserWrittenModels(block),
+			rescanAvailable: isUserWrittenModels(block),
 			models: models.length,
 			available: models.filter((model) => available.has(`${model.provider}\u0000${model.id}`)).length,
 			authConfigured: status?.configured ?? false,
@@ -283,14 +283,14 @@ export function isUserWrittenModels(block: JsonObject): boolean {
 /**
  * Convert a hand-written `models` list into `modelOverrides` and hand the block
  * to discovery. Existing override keys win over the static entries. Returns the
- * number of entries adopted; zero leaves the block untouched.
+ * number of entries migrated; zero leaves the block untouched.
  */
-export function adoptUserModels(modelsJson: JsonObject, providerId: string): number {
+export function rescanUserModels(modelsJson: JsonObject, providerId: string): number {
 	const block = providerBlock(modelsJson, providerId);
 	if (!block || !isUserWrittenModels(block)) return 0;
 	const entries = Array.isArray(block.models) ? block.models : [];
 	const overrides = asObject(block.modelOverrides);
-	let adopted = 0;
+	let migrated = 0;
 	for (const entry of entries) {
 		const id = isObject(entry) ? entry.id : typeof entry === "string" ? entry : undefined;
 		if (typeof id !== "string" || id.length === 0) continue;
@@ -302,13 +302,13 @@ export function adoptUserModels(modelsJson: JsonObject, providerId: string): num
 			}
 		}
 		overrides[id] = target;
-		adopted++;
+		migrated++;
 	}
-	if (adopted === 0) return 0;
+	if (migrated === 0) return 0;
 	block.modelOverrides = overrides;
 	delete block.models;
 	block[MANAGED_MODELS_KEY] = MANAGER_ID;
-	return adopted;
+	return migrated;
 }
 
 /** Serialize discovered models into models.json `models` entries (only `id` is required). */

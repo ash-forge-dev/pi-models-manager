@@ -19,7 +19,7 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import { asObject, asStringArray } from "./lib/util.ts";
 import {
-	adoptUserModels,
+	rescanUserModels,
 	cacheDiscoveredModels,
 	deleteProviderBlock,
 	isUserWrittenModels,
@@ -227,17 +227,17 @@ async function openManager(pi: ExtensionAPI, ctx: ExtensionCommandContext): Prom
 			await ctx.modelRegistry.refresh({ allowNetwork: true, providers: [providerId], force: true });
 		},
 
-		async adoptStaticEndpoint(providerId) {
+		async rescanStaticEndpoint(providerId) {
 			// Convert hand-written metadata to overrides before discovery writes a
 			// fresh cache over the list. The marker makes ensureDiscovery take over.
-			let adopted = 0;
+			let migrated = 0;
 			updateJsonFile(modelsJsonPath(), (models) => {
-				adopted = adoptUserModels(models, providerId);
+				migrated = rescanUserModels(models, providerId);
 			});
-			if (adopted === 0) throw new Error(`${providerId} has no hand-written models list to adopt`);
+			if (migrated === 0) throw new Error(`${providerId} has no hand-written models list to rescan`);
 			await ensureDiscovery(pi, ctx, providerId);
 			await ctx.modelRegistry.refresh({ allowNetwork: true, providers: [providerId], force: true });
-			return adopted;
+			return migrated;
 		},
 	};
 

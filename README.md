@@ -47,7 +47,7 @@ discovered automatically.
 | `n` | new endpoint |
 | `v` | run checks |
 | `r` | re-discover the endpoint's models, re-reading both config files |
-| `a` | adopt a hand-written models list into discovery |
+| `a` | rescan a hand-written models list into discovery |
 | `x` | clear overrides |
 | `/` | filter |
 | `D` `D` | delete endpoint (in endpoint screen) |
@@ -59,12 +59,13 @@ discovered automatically.
   `modelOverrides`, which pi applies last, so they survive rediscovery.
 - `~/.pi/agent/settings.json` → `enabledModels`, the Ctrl+P cycle and its order.
 
-### Adopt a static list
+### Rescan a static list
 
 If an endpoint already has a hand-written `models` array, `/mm` leaves it alone.
-Press `a` on that endpoint to move each entry's metadata into `modelOverrides`,
-mark the block as discovery-managed, and re-discover. Existing override keys win,
-so hand-tuned values survive; new models from the endpoint show up from then on.
+Press `a` on that endpoint to rescan it: each entry's metadata moves into
+`modelOverrides`, the block is marked discovery-managed, and the list is refetched.
+Existing override keys win, so hand-tuned values survive; new models from the
+endpoint show up from then on.
 
 Two things happen without asking:
 
