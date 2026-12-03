@@ -525,11 +525,10 @@ export class ModelsManagerComponent implements Component, Focusable {
 	 * Render a key/legend line: joined with " · " and wrapped up to two lines, so a
 	 * narrow terminal never silently loses "q close" or "n new".
 	 */
-	private hint(parts: readonly string[], width: number, maxLines = 2): string[] {
+	private hint(parts: readonly string[], width: number, maxLines = 2, separator = " · "): string[] {
 		// Wrap by fragment, never mid-phrase: a legend that reads "… V vision · A" /
 		// "usable · D default" is worse than dropping the tail of the list.
 		const budget = Math.max(8, width - 2);
-		const separator = this.theme.fg("muted", " · ");
 		const lines: string[] = [];
 		let current = "";
 		for (const part of parts) {
@@ -752,6 +751,8 @@ export class ModelsManagerComponent implements Component, Focusable {
 						this.keyHint("q", "close", "dim"),
 					],
 					width,
+					2,
+					this.theme.fg("muted", " · "),
 				),
 			);
 			if (this.message) lines.push(...this.colorMessage(this.message, width));
@@ -773,6 +774,8 @@ export class ModelsManagerComponent implements Component, Focusable {
 						this.keyHint("q", "close", "dim"),
 					],
 					width,
+					2,
+					this.theme.fg("muted", " · "),
 				),
 			);
 			if (this.pendingDelete) {
@@ -800,6 +803,8 @@ export class ModelsManagerComponent implements Component, Focusable {
 					this.keyHint("q", "close", "dim"),
 				],
 				width,
+				2,
+				this.theme.fg("muted", " · "),
 			),
 		);
 		const hint = this.focus === "form" ? this.fields[this.fieldIndex]?.hint : undefined;
