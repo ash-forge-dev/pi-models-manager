@@ -47,6 +47,10 @@ export interface EndpointRow {
 	inModelsJson: boolean;
 	/** Registered by an extension (dynamic discovery, custom streaming). */
 	registered: boolean;
+	/** This tool wrote the cached `models` list, so it keeps refreshing. */
+	managed: boolean;
+	/** A non-empty hand-written list that can be adopted. */
+	adoptable: boolean;
 	models: number;
 	available: number;
 	authConfigured: boolean;
@@ -78,6 +82,8 @@ export function listEndpoints(registry: ModelRegistry, modelsJson: JsonObject): 
 			api: typeof block.api === "string" ? block.api : models[0]?.api,
 			inModelsJson: id in providerBlocks,
 			registered: registered.has(id),
+			managed: block[MANAGED_MODELS_KEY] === MANAGER_ID,
+			adoptable: isUserWrittenModels(block),
 			models: models.length,
 			available: models.filter((model) => available.has(`${model.provider}\u0000${model.id}`)).length,
 			authConfigured: status?.configured ?? false,
@@ -272,6 +278,37 @@ export function managedModelsOf(block: JsonObject): JsonObject[] {
 /** Whether discovery must not take the block over: a non-empty hand-written list. */
 export function isUserWrittenModels(block: JsonObject): boolean {
 	return Array.isArray(block.models) && block.models.length > 0 && block[MANAGED_MODELS_KEY] !== MANAGER_ID;
+}
+
+/**
+ * Convert a hand-written `models` list into `modelOverrides` and hand the block
+ * to discovery. Existing override keys win over the static entries. Returns the
+ * number of entries adopted; zero leaves the block untouched.
+ */
+export function adoptUserModels(modelsJson: JsonObject, providerId: string): number {
+	const block = providerBlock(modelsJson, providerId);
+	if (!block || !isUserWrittenModels(block)) return 0;
+	const entries = Array.isArray(block.models) ? block.models : [];
+	const overrides = asObject(block.modelOverrides);
+	let adopted = 0;
+	for (const entry of entries) {
+		const id = isObject(entry) ? entry.id : typeof entry === "string" ? entry : undefined;
+		if (typeof id !== "string" || id.length === 0) continue;
+		const target = isObject(overrides[id]) ? overrides[id]! : {};
+		if (isObject(entry)) {
+			for (const [key, value] of Object.entries(entry)) {
+				if (key === "id" || key in target) continue;
+				target[key] = value;
+			}
+		}
+		overrides[id] = target;
+		adopted++;
+	}
+	if (adopted === 0) return 0;
+	block.modelOverrides = overrides;
+	delete block.models;
+	block[MANAGED_MODELS_KEY] = MANAGER_ID;
+	return adopted;
 }
 
 /** Serialize discovered models into models.json `models` entries (only `id` is required). */

@@ -53,6 +53,8 @@ export interface ManagerHost {
 	refreshEndpoint(providerId: string): Promise<string[]>;
 	/** Take ownership of discovery for a provider this tool just created. */
 	adoptEndpoint?(providerId: string): Promise<void>;
+	/** Convert a hand-written models list to overrides, then hand it to discovery. */
+	adoptStaticEndpoint?(providerId: string): Promise<number>;
 	/** Delete a provider block (and its scope patterns). */
 	removeEndpoint?(providerId: string): Promise<void>;
 }
@@ -307,6 +309,26 @@ export class ModelsManagerComponent implements Component, Focusable {
 				problems.length > 0
 					? { text: `refresh problems: ${problems.join("; ")}`, kind: "error" }
 					: { text: `re-discovered ${endpoint.id}`, kind: "success" };
+		});
+	}
+
+	private adoptEndpointModels(): void {
+		const endpoint = this.currentEndpoint();
+		if (!endpoint) return;
+		if (!endpoint.adoptable) {
+			this.message = {
+				text: endpoint.managed ? "already discovery-backed" : "no hand-written models list to adopt",
+				kind: "info",
+			};
+			this.invalidate();
+			return;
+		}
+		this.enqueue(async () => {
+			const adopted = (await this.host.adoptStaticEndpoint?.(endpoint.id)) ?? 0;
+			this.message = {
+				text: `adopted ${adopted} model(s) into overrides — discovery now owns ${endpoint.id}`,
+				kind: "success",
+			};
 		});
 	}
 
@@ -633,6 +655,8 @@ export class ModelsManagerComponent implements Component, Focusable {
 			endpoint.id,
 			`${endpoint.models} model(s) discovered`,
 			endpoint.registered ? "extension-registered" : "in models.json",
+			endpoint.adoptable ? "static list — a adopts" : undefined,
+			endpoint.managed ? "discovery cache" : undefined,
 			endpoint.inModelsJson ? undefined : "no models.json block yet",
 		].filter(Boolean);
 		lines.push(this.theme.fg("dim", clip(`  ${status.join(" · ")}`, width)));
@@ -740,7 +764,7 @@ export class ModelsManagerComponent implements Component, Focusable {
 		}
 		if (this.pane === "endpoint") {
 			for (const line of this.hint(
-				["↑↓ field", "enter edit", "space/←→ cycle", "x reset", "D delete", "v checks", "esc back", "q close"],
+				["↑↓ field", "enter edit", "space/←→ cycle", "x reset", "a adopt", "D delete", "v checks", "esc back", "q close"],
 				width,
 			)) {
 				lines.push(this.theme.fg("dim", line));
@@ -756,7 +780,7 @@ export class ModelsManagerComponent implements Component, Focusable {
 		}
 
 		for (const line of this.hint(
-			["↑↓ move", "tab/enter edit", "space cycle", "[ ] endpoint", "n new", "e endpoint", "v checks", "r discover", "x reset", "q close"],
+			["↑↓ move", "tab/enter edit", "space cycle", "[ ] endpoint", "n new", "e endpoint", "v checks", "r discover", "a adopt", "x reset", "q close"],
 			width,
 		)) {
 			lines.push(this.theme.fg("dim", line));
@@ -836,6 +860,7 @@ export class ModelsManagerComponent implements Component, Focusable {
 		if (matchesKey(data, Key.rightbracket)) return this.switchEndpoint(1);
 		if (matchesKey(data, Key.slash)) return this.startFilter();
 		if (matchesKey(data, "r")) return this.refreshEndpoint();
+		if (matchesKey(data, "a")) return this.adoptEndpointModels();
 		if (matchesKey(data, "n")) return this.addEndpoint();
 		if (matchesKey(data, "e")) {
 			this.pane = "endpoint";
@@ -943,6 +968,7 @@ export class ModelsManagerComponent implements Component, Focusable {
 		}
 		if (matchesKey(data, "x")) return this.clearField();
 		if (matchesKey(data, "r")) return this.refreshEndpoint();
+		if (matchesKey(data, "a")) return this.adoptEndpointModels();
 		if (matchesKey(data, "v")) return this.openDiagnostics();
 		if (matchesKey(data, Key.space) || matchesKey(data, Key.right)) return this.stepField(1);
 		if (matchesKey(data, Key.left)) return this.stepField(-1);
